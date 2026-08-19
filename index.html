@@ -1906,7 +1906,7 @@ if ('IntersectionObserver' in window) {
   }
 
   function buildShareTweetText(){
-    var name = (sikkaIdInput && sikkaIdInput.value.trim()) ? sikkaIdInput.value.trim() : '';
+    var name = (sikkaIdInput && sikkaIdInput.value && sikkaIdInput.value.trim()) ? sikkaIdInput.value.trim() : '';
     var rankBit = '';
     if (lastLB && lastLB.length){
       var rank = 1;
@@ -1914,23 +1914,41 @@ if ('IntersectionObserver' in window) {
         if (score < lastLB[i].score) rank = i + 2;
         else { rank = i + 1; break; }
       }
-      if (rank <= 50) rankBit = ' Rank ~#' + rank + '.';
+      if (rank <= 50) rankBit = ' Rank #' + rank + '.';
     }
     var who = name ? (' as ' + name) : '';
-    return 'I scored ' + score + ' in Catch the Crumple' + who + '!' + rankBit + ' $CRUMPLE holder @ sikka.fun #CRUMPLE $CRUMPLE';
+    var pts = (typeof score === 'number' && isFinite(score)) ? score : 0;
+    // Include $CRUMPLE cashtag only
+    return 'I scored ' + pts + ' in Catch the Crumple' + who + '!' + rankBit + ' $CRUMPLE holder @sikkafun — built on @shardeum $CRUMPLE';
   }
 
-  var shareXBtn = document.getElementById('shareXBtn');
-  if (shareXBtn){
-    shareXBtn.addEventListener('click', function(){
-      // download score card so they can attach it on X if they want
+  function openShareOnX(){
+    var text = buildShareTweetText();
+    if (!text) text = 'I played Catch the Crumple! $CRUMPLE @sikkafun built on @shardeum';
+    // x.com intent with $CRUMPLE in text
+    var intent =
+      'https://x.com/intent/post?text=' + encodeURIComponent(text);
+    // open FIRST (before download) so popup blockers don't clear the text window
+    var w = window.open(intent, '_blank');
+    if (!w) {
+      // popup blocked — navigate top-level
+      window.location.href = intent;
+      return;
+    }
+    // download scorecard a moment later so user can attach it on X
+    setTimeout(function(){
       try {
         var sc = buildShareCard();
         downloadShare(sc);
       } catch(e){}
-      var text = buildShareTweetText();
-      var url = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(text);
-      window.open(url, '_blank', 'noopener,noreferrer');
+    }, 400);
+  }
+
+  var shareXBtn = document.getElementById('shareXBtn');
+  if (shareXBtn){
+    shareXBtn.addEventListener('click', function(e){
+      e.preventDefault();
+      openShareOnX();
     });
   }
 
