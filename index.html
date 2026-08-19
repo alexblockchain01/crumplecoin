@@ -701,10 +701,19 @@ if ('IntersectionObserver' in window) {
   function fetchLeaderboard(){
     lbList.innerHTML = '<li class="lb-empty">Loading scores…</li>';
     fetch(LB_ENDPOINT)
-      .then(function(r){ return r.json(); })
+      .then(function(r){
+        return r.json().then(function(data){
+          if (!r.ok) {
+            var msg = (data && data.error) ? data.error : 'Couldn\'t load the leaderboard';
+            throw new Error(msg);
+          }
+          // API returns an array
+          return Array.isArray(data) ? data : [];
+        });
+      })
       .then(function(list){ lastLB = list || []; renderLeaderboard(list); })
-      .catch(function(){
-        lbList.innerHTML = '<li class="lb-empty">Couldn\'t load the leaderboard. Refresh to retry.</li>';
+      .catch(function(err){
+        lbList.innerHTML = '<li class="lb-empty">' + (err && err.message ? err.message : 'Couldn\'t load the leaderboard. Refresh to retry.') + '</li>';
       });
   }
   fetchLeaderboard();
@@ -724,7 +733,11 @@ if ('IntersectionObserver' in window) {
       body: JSON.stringify({ id: id, wallet: wallet, score: s })
     }).then(function(r){
       return r.json().then(function(data){
-        if (!r.ok) throw new Error(data && data.error ? data.error : 'Failed to save score');
+        if (!r.ok) {
+          var msg = (data && data.error) ? data.error : 'Failed to save score';
+          if (data && data.detail) msg += ' (' + data.detail + ')';
+          throw new Error(msg);
+        }
         return data;
       });
     });
