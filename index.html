@@ -326,6 +326,8 @@ section.wrap{ padding: 105px 26px; }
 }
 #submitBlock input:focus{ border-color:var(--acid); }
 #submitMsg{ font:11px 'DM Mono'; color:var(--acid); min-height:16px; }
+#submitScoreBtn{ cursor:pointer; pointer-events:auto; }
+#submitScoreBtn:disabled{ opacity:.6; cursor:wait; }
 
 .leaderboard{
   background:#0f150d; border:1px solid #24371b; padding:22px;
@@ -1942,39 +1944,60 @@ if ('IntersectionObserver' in window) {
   if (sikkaIdInput) sikkaIdInput.addEventListener('change', persistCreds);
   if (walletInput) walletInput.addEventListener('change', persistCreds);
 
-  startBtn.addEventListener('click', startGame);
-  playAgainBtn.addEventListener('click', startGame);
+  if (startBtn) startBtn.addEventListener('click', startGame);
+  if (playAgainBtn) playAgainBtn.addEventListener('click', startGame);
 
-  submitScoreBtn.addEventListener('click', function(){
-    var id = sikkaIdInput.value.trim();
-    var wallet = walletInput.value.trim();
-    if (id.length < 2){ submitMsg.style.color = '#ff8a8a'; submitMsg.textContent = 'Enter your Sikka.fun user ID.'; return; }
-    if (wallet.length < 6){ submitMsg.style.color = '#ff8a8a'; submitMsg.textContent = 'Enter a valid public Sikka.fun wallet address.'; return; }
+  function doSubmitScore(){
+    if (!sikkaIdInput || !walletInput || !submitMsg) return;
+    var id = (sikkaIdInput.value || '').trim();
+    var wallet = (walletInput.value || '').trim();
+    if (id.length < 2){
+      submitMsg.style.color = '#ff8a8a';
+      submitMsg.textContent = 'Enter your Sikka.fun user ID.';
+      return;
+    }
+    if (wallet.length < 6){
+      submitMsg.style.color = '#ff8a8a';
+      submitMsg.textContent = 'Enter a valid public Sikka.fun wallet address.';
+      return;
+    }
 
-    submitScoreBtn.disabled = true;
+    if (submitScoreBtn) submitScoreBtn.disabled = true;
     submitMsg.style.color = 'var(--muted)';
     submitMsg.textContent = 'Submitting…';
 
-    submitToLeaderboard(id, wallet, score).then(function(data){
-      try {
-        localStorage.setItem(SIKKA_ID_KEY, id);
-        localStorage.setItem(WALLET_KEY, wallet);
-      } catch(e){}
-      submitMsg.style.color = '#b7ff00';
-      if (data && data.message) {
-        submitMsg.textContent = data.message;
-      } else if (data && data.updated === false) {
-        submitMsg.textContent = 'Your best score is already on the board. GLHF.';
-      } else {
-        submitMsg.textContent = 'Score saved to the leaderboard. GLHF.';
-      }
-      fetchLeaderboard();
-    }).catch(function(err){
-      submitMsg.style.color = '#ff8a8a';
-      submitMsg.textContent = (err && err.message) ? err.message : 'Failed to submit — try again.';
-      submitScoreBtn.disabled = false;
+    submitToLeaderboard(id, wallet, score)
+      .then(function(data){
+        try {
+          localStorage.setItem(SIKKA_ID_KEY, id);
+          localStorage.setItem(WALLET_KEY, wallet);
+        } catch(e){}
+        submitMsg.style.color = '#b7ff00';
+        if (data && data.message) {
+          submitMsg.textContent = data.message;
+        } else if (data && data.updated === false) {
+          submitMsg.textContent = 'Your best score is already on the board. GLHF.';
+        } else {
+          submitMsg.textContent = 'Score saved to the leaderboard. GLHF.';
+        }
+        fetchLeaderboard();
+      })
+      .catch(function(err){
+        submitMsg.style.color = '#ff8a8a';
+        submitMsg.textContent = (err && err.message) ? err.message : 'Failed to submit — try again.';
+      })
+      .then(function(){
+        // always re-enable so user can submit again
+        if (submitScoreBtn) submitScoreBtn.disabled = false;
+      });
+  }
+
+  if (submitScoreBtn) {
+    submitScoreBtn.addEventListener('click', function(e){
+      e.preventDefault();
+      doSubmitScore();
     });
-  });
+  }
 })();
 </script>
 </body></html>
