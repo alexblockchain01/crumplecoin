@@ -339,7 +339,7 @@ section.wrap{ padding: 105px 26px; }
   padding:9px 0; border-bottom:1px solid #1c2913;
   font:12px 'DM Mono'; color:var(--cream);
 }
-.lb-list li .lb-rank{ color:var(--acid); font:14px 'Archivo Black'; width:26px; flex-shrink:0; }
+.lb-list li .lb-rank{ color:var(--acid); font:14px 'Archivo Black'; min-width:36px; width:auto; flex-shrink:0; text-align:center; }
 .lb-list li .lb-user{ flex:1; min-width:0; }
 .lb-list li .lb-user small{ display:block; color:var(--muted); font-size:9.5px; word-break:break-all; }
 .lb-list li .lb-score{ color:var(--acid); font:14px 'Archivo Black'; flex-shrink:0; text-align:right; }
@@ -686,7 +686,8 @@ if ('IntersectionObserver' in window) {
     var medals = ['🥇','🥈','🥉'];
     lbList.innerHTML = top50.map(function(entry, i){
       var rank = i + 1;
-      var rankLabel = medals[i] ? medals[i] : ('#' + rank);
+      // 1–3: gold / silver / bronze medals; 4+: rank number
+      var rankLabel = rank <= 3 ? medals[rank - 1] : String(rank);
       var reward = rewardForRank(rank);
       return '<li><span class="lb-rank">' + rankLabel + '</span>' +
         '<span class="lb-user">' + escapeHtml(entry.id) + '<small>' + escapeHtml(maskWallet(entry.wallet)) + '</small></span>' +
@@ -1954,13 +1955,19 @@ if ('IntersectionObserver' in window) {
     submitMsg.style.color = 'var(--muted)';
     submitMsg.textContent = 'Submitting…';
 
-    submitToLeaderboard(id, wallet, score).then(function(){
+    submitToLeaderboard(id, wallet, score).then(function(data){
       try {
         localStorage.setItem(SIKKA_ID_KEY, id);
         localStorage.setItem(WALLET_KEY, wallet);
       } catch(e){}
       submitMsg.style.color = '#b7ff00';
-      submitMsg.textContent = 'Added to the leaderboard. GLHF.';
+      if (data && data.message) {
+        submitMsg.textContent = data.message;
+      } else if (data && data.updated === false) {
+        submitMsg.textContent = 'Your best score is already on the board. GLHF.';
+      } else {
+        submitMsg.textContent = 'Score saved to the leaderboard. GLHF.';
+      }
       fetchLeaderboard();
     }).catch(function(err){
       submitMsg.style.color = '#ff8a8a';

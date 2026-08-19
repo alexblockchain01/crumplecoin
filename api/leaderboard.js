@@ -45,39 +45,61 @@ function parseBody(req) {
   return body;
 }
 
+function normalizeId(id) {
+  return String(id || '').trim().toLowerCase();
+}
+
+/** One row per Sikka.fun ID — keep highest score */
+function dedupeByUser(entries) {
+  const best = new Map();
+  for (const e of entries) {
+    if (!e || !e.id) continue;
+    const key = normalizeId(e.id);
+    const prev = best.get(key);
+    if (!prev || Number(e.score) > Number(prev.score)) {
+      best.set(key, e);
+    } else if (Number(e.score) === Number(prev.score) && (e.ts || 0) > (prev.ts || 0)) {
+      // same score → keep newer wallet/ts
+      best.set(key, e);
+    }
+  }
+  return Array.from(best.values());
+}
+
 async function loadEntries(kv) {
-  // Prefer list key (simple get/set JSON array)
+  let entries = [];
   try {
     const raw = await kv.get(LB_LIST_KEY);
     if (raw) {
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) entries = parsed;
     }
   } catch (e) {}
 
-  // Fallback: hash form used by older version
-  try {
-    const all = await kv.hgetall(LB_KEY);
-    if (all && typeof all === 'object') {
-      return Object.values(all)
-        .map((v) => {
-          try {
-            return typeof v === 'string' ? JSON.parse(v) : v;
-          } catch (e) {
-            return null;
-          }
-        })
-        .filter(Boolean);
-    }
-  } catch (e) {}
+  if (!entries.length) {
+    try {
+      const all = await kv.hgetall(LB_KEY);
+      if (all && typeof all === 'object') {
+        entries = Object.values(all)
+          .map((v) => {
+            try {
+              return typeof v === 'string' ? JSON.parse(v) : v;
+            } catch (e) {
+              return null;
+            }
+          })
+          .filter(Boolean);
+      }
+    } catch (e) {}
+  }
 
-  return [];
+  return dedupeByUser(entries);
 }
 
 async function saveEntries(kv, entries) {
-  // keep only top 200 by score to avoid unbounded growth
-  entries.sort((a, b) => b.score - a.score);
-  const trimmed = entries.slice(0, 200);
+  const unique = dedupeByUser(entries);
+  unique.sort((a, b) => b.score - a.score);
+  const trimmed = unique.slice(0, 200);
   await kv.set(LB_LIST_KEY, JSON.stringify(trimmed));
   return trimmed;
 }
@@ -106,6 +128,8 @@ module.exports = async (req, res) => {
     try {
       const entries = await loadEntries(kv);
       entries.sort((a, b) => b.score - a.score);
+      // persist cleanup if old duplicates existed
+      await kv.set(LB_LIST_KEY, JSON.stringify(entries.slice(0, 200)));
       res.status(200).json(entries.slice(0, MAX_ENTRIES_RETURNED));
     } catch (err) {
       res.status(500).json({
@@ -136,18 +160,48 @@ module.exports = async (req, res) => {
         return;
       }
 
-      const entry = {
-        id: id,
-        wallet: wallet,
-        score: Math.round(score),
-        ts: Date.now(),
-      };
-
       const entries = await loadEntries(kv);
-      entries.push(entry);
+      const key = normalizeId(id);
+      const existingIdx = entries.findIndex((e) => normalizeId(e.id) === key);
+      const rounded = Math.round(score);
+
+      let entry;
+      let updated = false;
+
+      if (existingIdx >= 0) {
+        const prev = entries[existingIdx];
+        if (rounded > Number(prev.score)) {
+          // new personal best → replace
+          entry = { id, wallet, score: rounded, ts: Date.now() };
+          entries[existingIdx] = entry;
+          updated = true;
+        } else {
+          // same or lower → keep best, still refresh wallet
+          entry = {
+            id: prev.id,
+            wallet: wallet || prev.wallet,
+            score: Number(prev.score),
+            ts: prev.ts || Date.now(),
+          };
+          entries[existingIdx] = entry;
+          updated = false;
+        }
+      } else {
+        entry = { id, wallet, score: rounded, ts: Date.now() };
+        entries.push(entry);
+        updated = true;
+      }
+
       await saveEntries(kv, entries);
 
-      res.status(200).json({ ok: true, entry: entry });
+      res.status(200).json({
+        ok: true,
+        entry,
+        updated,
+        message: updated
+          ? 'Score saved.'
+          : 'Score not higher than your best — leaderboard unchanged.',
+      });
     } catch (err) {
       res.status(500).json({
         error: 'Failed to save score',
